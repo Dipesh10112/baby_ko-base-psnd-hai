@@ -556,6 +556,22 @@ def build_topics_selector_keyboard(
 # ==========================================
 # 2B. PER-SUBJECT TARGET GROUP ROUTING
 # ==========================================
+def _subject_covered_by_topics(subject_name: str, selected_subjects) -> bool:
+    sel_keys = {
+        _norm_path_key(s) for s in (selected_subjects or []) if str(s or "").strip()
+    }
+    if not sel_keys:
+        return True
+    parts = [p.strip() for p in str(subject_name or "").split("▸") if p.strip()]
+    acc: list[str] = []
+    for seg in parts:
+        acc.append(seg)
+        if _norm_path_key(_join_folder_path(*acc)) in sel_keys:
+            return True
+    target_key = _norm_path_key(subject_name)
+    return any(_is_path_prefix(target_key, sk) for sk in sel_keys)
+
+
 def format_subject_groups_label(raw_groups) -> str:
     mapped = db_instance.normalize_subject_groups_map(raw_groups)
     if not mapped:
@@ -735,12 +751,18 @@ async def prompt_subject_group_id(
             updated = await db_instance.update_batch_subject_group(cid, subject_name, None)
             b = await find_batch_by_cid(cid)
             snames = await get_or_fetch_batch_subjects(uid, cid, b) if b else []
+            sel_list = (b or {}).get("selected_subjects") or []
+            topics_note = (
+                "\n\n<i>ℹ️ Agar ye topic download na karna ho, to <b>📚 Topics</b> se bhi uncheck karein.</i>"
+                if sel_list and _subject_covered_by_topics(subject_name, sel_list)
+                else ""
+            )
             await edit_ui_message(
                 client,
                 message,
                 f"<blockquote><b>🏠 SUBJECT RESET TO DEFAULT GROUP</b>\n"
                 f"📖 <b>Subject:</b> {html.escape(subject_name)}\n"
-                f"👥 <b>Target:</b> <code>{html.escape(str(default_gid or 'N/A'))}</code></blockquote>",
+                f"👥 <b>Target:</b> <code>{html.escape(str(default_gid or 'N/A'))}</code></blockquote>{topics_note}",
                 reply_markup=build_subject_groups_keyboard(cid, snames, updated, page=0),
             )
             return
@@ -762,7 +784,13 @@ async def prompt_subject_group_id(
         updated = await db_instance.update_batch_subject_group(cid, subject_name, raw_val)
         b = await find_batch_by_cid(cid)
         snames = await get_or_fetch_batch_subjects(uid, cid, b) if b else []
-        active_topics = html.escape(format_topics_label((b or {}).get("selected_subjects")))
+        sel_list = (b or {}).get("selected_subjects") or []
+        active_topics = html.escape(format_topics_label(sel_list))
+        unselected_warn = (
+            "\n\n⚠️ <i>Ye topic abhi <b>📚 Topics</b> filter me selected nahi hai — download karne ke liye isse <b>📚 Topics</b> me bhi enable karein.</i>"
+            if sel_list and not _subject_covered_by_topics(subject_name, sel_list)
+            else ""
+        )
         kb_rows = [[KB("▶️ Upload / Resume Now", callback_data=f"batch_action:resume:{cid}", style="success")]]
         kb_rows.extend(build_subject_groups_keyboard(cid, snames, updated, page=0).inline_keyboard)
         await edit_ui_message(
@@ -772,7 +800,7 @@ async def prompt_subject_group_id(
             f"<blockquote>🆔 <b>Batch ID:</b> <code>{cid}</code>\n"
             f"📖 <b>Subject:</b> {html.escape(subject_name)}\n"
             f"📍 <b>Target Group:</b> <code>{html.escape(raw_val)}</code>\n"
-            f"🗂 <b>Active Topics:</b> <code>{active_topics}</code></blockquote>\n\n"
+            f"🗂 <b>Active Topics:</b> <code>{active_topics}</code></blockquote>{unselected_warn}\n\n"
             f"<i>Start karne ke liye neeche <b>▶️ Upload / Resume Now</b> dabayein (ya Auto-Upload ka wait karein).</i>",
             reply_markup=KM(kb_rows),
         )
@@ -845,12 +873,18 @@ async def prompt_manual_subject_group(client, message, uid: int, cid: str, defau
             updated = await db_instance.update_batch_subject_group(cid, subj_part, None)
             b = await find_batch_by_cid(cid)
             snames = await get_or_fetch_batch_subjects(uid, cid, b) if b else []
+            sel_list = (b or {}).get("selected_subjects") or []
+            topics_note = (
+                "\n\n<i>ℹ️ Agar ye topic download na karna ho, to <b>📚 Topics</b> se bhi uncheck karein.</i>"
+                if sel_list and _subject_covered_by_topics(subj_part, sel_list)
+                else ""
+            )
             await edit_ui_message(
                 client,
                 message,
                 f"<blockquote><b>🏠 SUBJECT RESET TO DEFAULT</b>\n"
                 f"📖 <b>Subject:</b> {html.escape(subj_part)}\n"
-                f"👥 <b>Target:</b> <code>{html.escape(str(default_gid or 'N/A'))}</code></blockquote>",
+                f"👥 <b>Target:</b> <code>{html.escape(str(default_gid or 'N/A'))}</code></blockquote>{topics_note}",
                 reply_markup=build_subject_groups_keyboard(cid, snames, updated, page=0),
             )
             return
@@ -872,7 +906,13 @@ async def prompt_manual_subject_group(client, message, uid: int, cid: str, defau
         updated = await db_instance.update_batch_subject_group(cid, subj_part, gid_part)
         b = await find_batch_by_cid(cid)
         snames = await get_or_fetch_batch_subjects(uid, cid, b) if b else []
-        active_topics = html.escape(format_topics_label((b or {}).get("selected_subjects")))
+        sel_list = (b or {}).get("selected_subjects") or []
+        active_topics = html.escape(format_topics_label(sel_list))
+        unselected_warn = (
+            "\n\n⚠️ <i>Ye topic abhi <b>📚 Topics</b> filter me selected nahi hai — download karne ke liye isse <b>📚 Topics</b> me bhi enable karein.</i>"
+            if sel_list and not _subject_covered_by_topics(subj_part, sel_list)
+            else ""
+        )
         kb_rows = [[KB("▶️ Upload / Resume Now", callback_data=f"batch_action:resume:{cid}", style="success")]]
         kb_rows.extend(build_subject_groups_keyboard(cid, snames, updated, page=0).inline_keyboard)
         await edit_ui_message(
@@ -882,7 +922,7 @@ async def prompt_manual_subject_group(client, message, uid: int, cid: str, defau
             f"<blockquote>🆔 <b>Batch ID:</b> <code>{cid}</code>\n"
             f"📖 <b>Subject:</b> {html.escape(subj_part)}\n"
             f"📍 <b>Target Group:</b> <code>{html.escape(gid_part)}</code>\n"
-            f"🗂 <b>Active Topics:</b> <code>{active_topics}</code></blockquote>\n\n"
+            f"🗂 <b>Active Topics:</b> <code>{active_topics}</code></blockquote>{unselected_warn}\n\n"
             f"<i>Start karne ke liye neeche <b>▶️ Upload / Resume Now</b> dabayein (ya Auto-Upload ka wait karein).</i>",
             reply_markup=KM(kb_rows),
         )

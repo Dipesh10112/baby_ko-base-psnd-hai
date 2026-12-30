@@ -2729,15 +2729,10 @@ async def _collect_folder_items_recursive(
 
 
 def _is_subject_selected(subject_name: str, selected_norm: set[str], subject_groups=None) -> bool:
-    """Return True if subject_name passes selected_subjects filter or is explicitly routed in subject_groups."""
+    """Return True strictly if subject_name passes the selected_subjects filter (subject_groups only routes destinations)."""
     if not selected_norm:
         return True
-    clean_cf = _norm_path_key(subject_name)
-    if clean_cf in selected_norm:
-        return True
-    if subject_groups and db_instance.resolve_subject_group(subject_groups, subject_name, None) is not None:
-        return True
-    return False
+    return _norm_path_key(subject_name) in selected_norm
 
 
 def _collect_route_keys(subject_groups) -> set[str]:
@@ -2750,33 +2745,25 @@ def _collect_route_keys(subject_groups) -> set[str]:
     }
 
 
-def _has_descendant_selection(cur_key: str, selected_norm: set[str], sg_keys: set[str]) -> bool:
-    """Return True if any selected subject path or routed subject_group lives strictly under cur_key."""
+def _has_descendant_selection(cur_key: str, selected_norm: set[str], sg_keys: set[str] | None = None) -> bool:
+    """Return True if any selected subject path lives strictly under cur_key."""
     if not cur_key:
         return False
     for sel in selected_norm:
         if _is_path_prefix(cur_key, sel):
             return True
-    for sgk in sg_keys:
-        if _is_path_prefix(cur_key, sgk):
-            return True
     return False
 
 
 def _is_path_selected(path_parts: list[str], selected_norm: set[str], subject_groups=None, sg_keys: set[str] | None = None) -> bool:
-    """Return True if path_parts matches selected_subjects or subject_groups (exact path or any ancestor)."""
+    """Return True strictly if path_parts matches selected_subjects (exact path or any ancestor)."""
     if not selected_norm:
         return True
-    if sg_keys is None:
-        sg_keys = _collect_route_keys(subject_groups)
     prefix_parts: list[str] = []
     for seg in path_parts:
         prefix_parts.append(seg)
         pkey = _norm_path_key(_join_folder_path(*prefix_parts))
-        if pkey in selected_norm or pkey in sg_keys:
-            return True
-    if len(path_parts) == 1 and subject_groups:
-        if db_instance.resolve_subject_group(subject_groups, path_parts[0], None) is not None:
+        if pkey in selected_norm:
             return True
     return False
 
@@ -2786,9 +2773,9 @@ def _filter_loose_files(
     base_parts: list[str],
     selected_norm: set[str],
     parent_selected: bool,
-    sg_keys: set[str],
+    sg_keys: set[str] | None = None,
 ) -> list[dict]:
-    """Filter loose files at a folder level against exact path selections when parent isn't wholly selected."""
+    """Filter loose files at a folder level strictly against exact path selections when parent isn't wholly selected."""
     if not files or not selected_norm or parent_selected:
         return files
     matched: list[dict] = []
@@ -2797,7 +2784,7 @@ def _filter_loose_files(
         if not ftitle:
             continue
         fkey = _norm_path_key(_join_folder_path(*base_parts, ftitle))
-        if fkey in selected_norm or fkey in sg_keys:
+        if fkey in selected_norm:
             matched.append(entry)
     return matched
 
@@ -4109,7 +4096,9 @@ async def add_batch(bot, m, api, app_name):
 
         if route_only_subjects:
             for sel_subj in selected_subjects:
-                await db_instance.update_batch_subject_group(course_id, sel_subj, group_id)
+                await db_instance.update_batch_subject_group(
+                    course_id, sel_subj, group_id, sync_selected=True
+                )
         else:
             await db_instance.add_batch(
                 user_id=chat_id,

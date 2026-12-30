@@ -973,16 +973,8 @@ async def start_live_stream_batch(
     user_id = data.get("user_id", "")
     resolution = str(data.get("resolution") or "best")
     subject_groups_data = data.get("subject_groups") or []
-    raw_sel = list(data.get("selected_subjects") or [])
-    if raw_sel:
-        sel_cf = {" ".join(str(x).split()).strip().casefold() for x in raw_sel if str(x).strip()}
-        for mk, (disp, _) in db_instance.normalize_subject_groups_map(subject_groups_data).items():
-            if mk not in sel_cf:
-                raw_sel.append(disp)
-                sel_cf.add(mk)
-        selected_subjects = raw_sel
-    else:
-        selected_subjects = None
+    raw_sel = [str(x).strip() for x in (data.get("selected_subjects") or []) if str(x).strip()]
+    selected_subjects = raw_sel if raw_sel else None
     log_forum_id = await _get_or_create_log_batch_topic(bot, course_name, course_id)
     start_time = time.time()
 

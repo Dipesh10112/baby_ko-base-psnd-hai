@@ -560,7 +560,11 @@ class Database:
         return default_group_id
 
     async def update_batch_subject_group(
-        self, course_id, subject_name: str, group_id: str | int | None
+        self,
+        course_id,
+        subject_name: str,
+        group_id: str | int | None,
+        sync_selected: bool = False,
     ) -> list[dict]:
         """Set or remove (group_id=None) a custom target group for a single subject (Mongo dot-safe)."""
         clean_name = " ".join(str(subject_name or "").split()).strip()
@@ -582,11 +586,17 @@ class Database:
             "subject_groups": entries,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
-        # If the batch uses a filtered selected_subjects list, auto-include the routed subject so it isn't skipped.
-        cur_sel = [" ".join(str(s).split()).strip() for s in ((batch_doc or {}).get("selected_subjects") or []) if str(s).strip()]
-        if not is_reset and cur_sel and key not in {self._norm_route_key(s) for s in cur_sel}:
-            cur_sel.append(clean_name)
-            set_fields["selected_subjects"] = cur_sel
+        # Only sync selected_subjects when explicitly requested (e.g. login "Route Selected Subject(s) Here Only").
+        # Routing from My Batches must NOT silently force-add unselected topics into selected_subjects.
+        if sync_selected and not is_reset:
+            cur_sel = [
+                " ".join(str(s).split()).strip()
+                for s in ((batch_doc or {}).get("selected_subjects") or [])
+                if str(s).strip()
+            ]
+            if cur_sel and key not in {self._norm_route_key(s) for s in cur_sel}:
+                cur_sel.append(clean_name)
+                set_fields["selected_subjects"] = cur_sel
 
         query_ids = (
             [course_id, int(course_id)] if str(course_id).isdigit() else [course_id]

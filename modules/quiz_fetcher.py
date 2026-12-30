@@ -740,21 +740,19 @@ async def _emit_course_test_entry(
         allow_all_tests = bool(selected_norm & {"tests & quizzes", "tests", "test", "quizzes", "quiz"})
         clean_st = " ".join(str(series_title or "").split()).casefold()
         series_selected = bool(from_linked_series and clean_st and clean_st in selected_norm)
-        sg_routed = False
-        if subject_groups and hasattr(ext, "db_instance"):
-            sg_routed = (
-                ext.db_instance.resolve_subject_group(
-                    subject_groups,
-                    t_subj or clean_st or "Tests & Quizzes",
-                    None,
-                    fallback_names=(clean_st, t_topic),
-                )
-                is not None
-            )
-        if not allow_all_tests and not series_selected and not sg_routed:
+        if not allow_all_tests and not series_selected:
             subj_match = bool(t_subj and t_subj.casefold() in selected_norm)
             topic_match = bool(t_topic and t_topic.casefold() in selected_norm)
-            title_match = bool(not t_subj and title and any(s in title.casefold() for s in selected_norm))
+            title_match = bool(
+                not t_subj
+                and title
+                and any(
+                    len(s) >= 3
+                    and "▸" not in s
+                    and re.search(rf"(?<![a-z0-9]){re.escape(s)}(?![a-z0-9])", title.casefold())
+                    for s in selected_norm
+                )
+            )
             if not (subj_match or topic_match or title_match):
                 return 0
 

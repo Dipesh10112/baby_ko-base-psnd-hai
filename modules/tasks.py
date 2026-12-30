@@ -975,7 +975,6 @@ async def start_live_stream_batch(
         return {"error": "no_group_id"}
     user_id = data.get("user_id", "")
     resolution = str(data.get("resolution") or "best")
-    subject_groups_data = data.get("subject_groups") or []
     raw_sel = [str(x).strip() for x in (data.get("selected_subjects") or []) if str(x).strip()]
     selected_subjects = raw_sel if raw_sel else None
     log_forum_id = await _get_or_create_log_batch_topic(bot, course_name, course_id)
@@ -1044,9 +1043,6 @@ async def start_live_stream_batch(
     touched_chat_ids: list[str] = [str(chat_id)] if chat_id else []
     if chat_id and str(chat_id).lstrip("-").isdigit():
         CHANNEL_LAST_TOPIC.pop(f"{int(chat_id)}:{course_id}", None)
-    for _, sg_gid in db_instance.normalize_subject_groups_map(data.get("subject_groups")).values():
-        if str(sg_gid).lstrip("-").isdigit():
-            CHANNEL_LAST_TOPIC.pop(f"{int(sg_gid)}:{course_id}", None)
     ACTIVE_BATCHES[batch_key] = {
         "name": course_name,
         "chat_id": chat_id,
@@ -1123,7 +1119,6 @@ async def start_live_stream_batch(
                 stop_check=lambda: is_batch_stopped(batch_key),
                 selected_subjects=selected_subjects,
                 resolution=resolution,
-                subject_groups=subject_groups_data,
             )
         except RateLimitError as rle:
             err_card = (
@@ -1360,42 +1355,8 @@ async def start_live_stream_batch(
             subj = item.get("subjectName", "General")
             topc = item.get("topicName", "General")
             chap = item.get("chapterName", "")
-            clean_sub_t = " ".join(str(subj or "").split()).strip()
-            clean_topc = " ".join(str(topc or "").split()).strip()
-            clean_chap = " ".join(str(chap or "").split()).strip()
-            topc_root = str(topc or "").split("▸")[0].strip()
-            item_name_clean = " ".join(str(item.get("name") or "").split()).strip()
-            path_priority = []
-            if clean_sub_t:
-                for nested_tail in (clean_topc, topc_root, clean_chap, item_name_clean):
-                    if nested_tail and nested_tail.casefold() != clean_sub_t.casefold():
-                        cand_path = f"{clean_sub_t} ▸ {nested_tail}"
-                        if cand_path not in path_priority:
-                            path_priority.append(cand_path)
-            path_priority_tup = tuple(path_priority)
-            # Avoid letting a bare nested leaf (e.g. 'ENGLISH' inside 'Assignment Of All Chapters')
-            # get hijacked by a top-level 'English' group or topic-mode rule.
-            is_disambiguated_nested = "▸" in clean_chap or (
-                bool(clean_topc) and "▸" in clean_topc and clean_sub_t.casefold() != topc_root.casefold()
-            )
-            route_fallbacks = (clean_chap,) if is_disambiguated_nested else (chap, topc_root)
-            raw_item_chat = db_instance.resolve_subject_group(
-                latest_doc.get("subject_groups"),
-                subj,
-                chat_id,
-                fallback_names=route_fallbacks,
-                priority_names=path_priority_tup,
-            )
-            item_chat_id = (
-                int(str(raw_item_chat).strip())
-                if str(raw_item_chat or "").strip().lstrip("-").isdigit()
-                else chat_id
-            )
+            item_chat_id = int(str(chat_id).strip())
             item_chat_str = str(item_chat_id)
-            if item_chat_str != str(chat_id):
-                LOGGER.info(
-                    f"[Subject Group Route] Batch={course_id} | Subject='{subj}' | Chapter='{chap}' -> Chat={item_chat_str}"
-                )
             if item_chat_str not in touched_chat_ids:
                 touched_chat_ids.append(item_chat_str)
 

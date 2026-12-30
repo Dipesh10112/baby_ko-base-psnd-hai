@@ -2728,24 +2728,14 @@ async def _collect_folder_items_recursive(
     return collected
 
 
-def _is_subject_selected(subject_name: str, selected_norm: set[str], subject_groups=None) -> bool:
-    """Return True strictly if subject_name passes the selected_subjects filter (subject_groups only routes destinations)."""
+def _is_subject_selected(subject_name: str, selected_norm: set[str]) -> bool:
+    """Return True strictly if subject_name passes the selected_subjects filter."""
     if not selected_norm:
         return True
     return _norm_path_key(subject_name) in selected_norm
 
 
-def _collect_route_keys(subject_groups) -> set[str]:
-    if not subject_groups:
-        return set()
-    return {
-        _norm_path_key(k)
-        for k in db_instance.normalize_subject_groups_map(subject_groups).keys()
-        if k
-    }
-
-
-def _has_descendant_selection(cur_key: str, selected_norm: set[str], sg_keys: set[str] | None = None) -> bool:
+def _has_descendant_selection(cur_key: str, selected_norm: set[str]) -> bool:
     """Return True if any selected subject path lives strictly under cur_key."""
     if not cur_key:
         return False
@@ -2755,7 +2745,7 @@ def _has_descendant_selection(cur_key: str, selected_norm: set[str], sg_keys: se
     return False
 
 
-def _is_path_selected(path_parts: list[str], selected_norm: set[str], subject_groups=None, sg_keys: set[str] | None = None) -> bool:
+def _is_path_selected(path_parts: list[str], selected_norm: set[str]) -> bool:
     """Return True strictly if path_parts matches selected_subjects (exact path or any ancestor)."""
     if not selected_norm:
         return True
@@ -2773,7 +2763,6 @@ def _filter_loose_files(
     base_parts: list[str],
     selected_norm: set[str],
     parent_selected: bool,
-    sg_keys: set[str] | None = None,
 ) -> list[dict]:
     """Filter loose files at a folder level strictly against exact path selections when parent isn't wholly selected."""
     if not files or not selected_norm or parent_selected:
@@ -2805,7 +2794,6 @@ async def _crawl_folder_tree(
     resolution: str = "best",
     folder_thumb: str = "",
     selected_subjects=None,
-    subject_groups=None,
     _unwrap_depth: int = 0,
     _wrapper_label: str = "",
     _active_path: list[str] | None = None,
@@ -2870,16 +2858,15 @@ async def _crawl_folder_tree(
         for x in (selected_subjects or [])
         if str(x).strip()
     }
-    sg_keys = _collect_route_keys(subject_groups)
 
     effective_file_root = root_folder_name or _wrapper_label or "Home"
     file_base_parts = list(_active_path or []) if root_folder_name else ([_wrapper_label] if _wrapper_label else ["Home"])
     effective_parent_selected = _parent_selected or (not selected_norm) or (
-        bool(root_folder_name) and _is_path_selected(file_base_parts, selected_norm, subject_groups, sg_keys)
+        bool(root_folder_name) and _is_path_selected(file_base_parts, selected_norm)
     )
     if not root_folder_name and _wrapper_label and selected_norm:
         effective_parent_selected = _parent_selected or (_norm_path_key(_wrapper_label) in selected_norm)
-    matched_files = _filter_loose_files(files, file_base_parts, selected_norm, effective_parent_selected, sg_keys)
+    matched_files = _filter_loose_files(files, file_base_parts, selected_norm, effective_parent_selected)
     if matched_files:
         sub_trail = [f for f in folder_trail if f.lower() != effective_file_root.lower()]
         caption_chapter = FOLDER_PATH_SEP.join(sub_trail) if sub_trail else effective_file_root
@@ -2944,7 +2931,6 @@ async def _crawl_folder_tree(
                         resolution=resolution,
                         folder_thumb=cur_folder_thumb,
                         selected_subjects=next_selected,
-                        subject_groups=subject_groups,
                         _unwrap_depth=_unwrap_depth + 1,
                         _wrapper_label=fname,
                         _active_path=[],
@@ -2954,8 +2940,8 @@ async def _crawl_folder_tree(
 
             child_parts = [fname]
             child_key = _norm_path_key(_join_folder_path(*child_parts))
-            exact_or_anc = (not selected_norm) or _is_path_selected(child_parts, selected_norm, subject_groups, sg_keys)
-            desc_match = (not exact_or_anc) and _has_descendant_selection(child_key, selected_norm, sg_keys)
+            exact_or_anc = (not selected_norm) or _is_path_selected(child_parts, selected_norm)
+            desc_match = (not exact_or_anc) and _has_descendant_selection(child_key, selected_norm)
             if selected_norm and not exact_or_anc and not desc_match:
                 continue
             await _crawl_folder_tree(
@@ -2974,7 +2960,6 @@ async def _crawl_folder_tree(
                 resolution=resolution,
                 folder_thumb=cur_folder_thumb,
                 selected_subjects=None if exact_or_anc else selected_subjects,
-                subject_groups=subject_groups,
                 _unwrap_depth=_unwrap_depth,
                 _active_path=child_parts,
                 _parent_selected=exact_or_anc,
@@ -2983,8 +2968,8 @@ async def _crawl_folder_tree(
         else:
             child_parts = list(_active_path or [root_folder_name]) + [fname]
             child_key = _norm_path_key(_join_folder_path(*child_parts))
-            exact_or_anc = effective_parent_selected or _is_path_selected(child_parts, selected_norm, subject_groups, sg_keys)
-            desc_match = (not exact_or_anc) and _has_descendant_selection(child_key, selected_norm, sg_keys)
+            exact_or_anc = effective_parent_selected or _is_path_selected(child_parts, selected_norm)
+            desc_match = (not exact_or_anc) and _has_descendant_selection(child_key, selected_norm)
             if selected_norm and not exact_or_anc and not desc_match:
                 continue
             if desc_match:
@@ -3004,7 +2989,6 @@ async def _crawl_folder_tree(
                     resolution=resolution,
                     folder_thumb=cur_folder_thumb,
                     selected_subjects=selected_subjects,
-                    subject_groups=subject_groups,
                     _unwrap_depth=_unwrap_depth,
                     _active_path=child_parts,
                     _parent_selected=False,
@@ -3051,7 +3035,6 @@ async def stream_batch_apnaex_logic(
     stop_check=None,
     selected_subjects=None,
     resolution: str = "best",
-    subject_groups=None,
 ):
     headers = {
         "Client-Service": "Appx",
@@ -3092,15 +3075,14 @@ async def stream_batch_apnaex_logic(
                     stop_check,
                     resolution=resolution,
                     selected_subjects=selected_subjects,
-                    subject_groups=subject_groups,
                 )
                 await _scan_course_level_quizzes(
-                    session, api_base, batch_id, headers, token, userid, queue, stats, stop_check, selected_subjects=selected_subjects, subject_groups=subject_groups
+                    session, api_base, batch_id, headers, token, userid, queue, stats, stop_check, selected_subjects=selected_subjects
                 )
                 return
 
             selected_norm = {
-                " ".join(str(x).split()).casefold()
+                _norm_path_key(x)
                 for x in (selected_subjects or [])
                 if str(x).strip()
             }
@@ -3112,7 +3094,7 @@ async def stream_batch_apnaex_logic(
                 si = subject.get("subjectid")
                 sn = " ".join(str(subject.get("subject_name") or "General").split())
                 subj_thumb = extract_topic_thumbnail(subject)
-                if selected_norm and not _is_subject_selected(sn, selected_norm, subject_groups):
+                if selected_norm and not _is_subject_selected(sn, selected_norm):
                     continue
 
                 topics_url = f"{api_base}/get/alltopicfrmlivecourseclass?courseid={batch_id}&subjectid={si}&start=-1"
@@ -3211,7 +3193,7 @@ async def stream_batch_apnaex_logic(
                             )
 
             await _scan_course_level_quizzes(
-                session, api_base, batch_id, headers, token, userid, queue, stats, stop_check, selected_subjects=selected_subjects, subject_groups=subject_groups
+                session, api_base, batch_id, headers, token, userid, queue, stats, stop_check, selected_subjects=selected_subjects
             )
     except RateLimitError as rle:
         stats["rate_limited"] = str(rle)
@@ -3988,7 +3970,6 @@ async def add_batch(bot, m, api, app_name):
         # ==========================================
         course_id = bid
         force_reupload = False
-        route_only_subjects = False
         existing_raw = await db_instance.get_batch(course_id)
         existing = (
             existing_raw
@@ -4040,44 +4021,23 @@ async def add_batch(bot, m, api, app_name):
                     return
                 force_reupload = b_choice == "bmode:reupload"
             else:
-                # CASE B: NEW GROUP DETECTED -> ALLOW ROUTING SELECTED SUBJECT(S) ONLY OR MOVING FULL BATCH
-                kb_b_rows = []
-                route_note = ""
-                if selected_subjects:
-                    sel_preview = ", ".join(html.escape(str(s)[:24]) for s in selected_subjects[:3])
-                    if len(selected_subjects) > 3:
-                        sel_preview += f" (+{len(selected_subjects) - 3})"
-                    kb_b_rows.append(
-                        [
-                            KB(
-                                "📍 Route Selected Subject(s) Here Only",
-                                callback_data="bmode:route_subjects",
-                                style="primary",
-                            )
-                        ]
-                    )
-                    route_note = (
-                        f"\n\n<i>💡 <b>Route Selected Subject(s):</b> Default group <code>{saved_group or 'N/A'}</code> wahi rahega "
-                        f"aur sirf <b>{sel_preview}</b> is naye group me jayenge.</i>"
-                    )
-                kb_b_rows.extend(
+                # CASE B: NEW GROUP DETECTED
+                kb_b_rows = [
                     [
-                        [
-                            KB(
-                                "✅ Move Full Batch Here",
-                                callback_data="bmode:newgroup_yes",
-                                style="success",
-                            )
-                        ],
-                        [KB("❌ Cancel", callback_data="bmode:cancel", style="danger")],
-                    ]
-                )
+                        KB(
+                            "✅ Move Full Batch Here",
+                            callback_data="bmode:newgroup_yes",
+                            style="success",
+                        )
+                    ],
+                    [KB("❌ Cancel", callback_data="bmode:cancel", style="danger")],
+                ]
                 case_b_text = (
                     f"<blockquote><b>🆕 NEW TARGET GROUP DETECTED</b></blockquote>\n\n"
                     f"<blockquote>📚 <b>Batch:</b> {html.escape(str(batch_name))} (<code>{course_id}</code>)\n"
                     f"📌 <b>Previous:</b> <code>{saved_group or 'N/A'}</code>\n"
                     f"🎯 <b>New Target:</b> <code>{current_group}</code></blockquote>\n\n"
-                    f"<i>Choose whether to route only the selected subject(s) here or move the full batch:{route_note}</i>"
+                    f"<i>Move this batch to the new target group?</i>"
                 )
                 await edit_ui_message(bot, editable1, case_b_text, reply_markup=KM(kb_b_rows))
                 b_choice = await _wait_for_button_click(
@@ -4088,35 +4048,25 @@ async def add_batch(bot, m, api, app_name):
                         "<blockquote><b>❌ NEW GROUP UPLOAD CANCELLED</b></blockquote>"
                     )
                     return
-                if b_choice == "bmode:route_subjects":
-                    route_only_subjects = True
-                    force_reupload = False
-                else:
-                    force_reupload = True
+                force_reupload = True
 
-        if route_only_subjects:
-            for sel_subj in selected_subjects:
-                await db_instance.update_batch_subject_group(
-                    course_id, sel_subj, group_id, sync_selected=True
-                )
-        else:
-            await db_instance.add_batch(
-                user_id=chat_id,
-                course_id=course_id,
-                api=api,
-                token=clean_token,
-                select=batch_name,
-                time=time,
-                group_id=group_id,
-                length=0,
-                credit=credit,
-                filename=file_credit,
-                thumb=thumb,
-                selected_subjects=selected_subjects,
-                resolution=resolution,
-                batch_thumb=batch_thumb,
-                userid=str(userid or ""),
-            )
+        await db_instance.add_batch(
+            user_id=chat_id,
+            course_id=course_id,
+            api=api,
+            token=clean_token,
+            select=batch_name,
+            time=time,
+            group_id=group_id,
+            length=0,
+            credit=credit,
+            filename=file_credit,
+            thumb=thumb,
+            selected_subjects=selected_subjects,
+            resolution=resolution,
+            batch_thumb=batch_thumb,
+            userid=str(userid or ""),
+        )
         await schedule_or_reschedule_batch(bot, course_id)
 
         # Clean up batch listing messages in PM
@@ -4128,31 +4078,18 @@ async def add_batch(bot, m, api, app_name):
         credit_display = format_credit_display(credit or "", fallback_label="Your Telegram Name")
 
         res_label = "Best (Auto)" if resolution == "best" else f"{resolution}p"
-        if route_only_subjects:
-            routed_list = ", ".join(html.escape(str(s)) for s in selected_subjects)
-            await editable1.edit_text(
-                f"<blockquote><b>✅ SUBJECT GROUP ROUTING SAVED</b></blockquote>\n\n"
-                f"<blockquote>📱 <b>App:</b> {html.escape(str(app_name))}\n"
-                f"🆔 <b>Batch ID:</b> <code>{html.escape(str(course_id))}</code>\n"
-                f"📚 <b>Batch:</b> {html.escape(str(batch_name))}\n"
-                f"🏠 <b>Default Group:</b> <code>{html.escape(str(existing.get('group_id') or 'N/A'))}</code>\n"
-                f"📍 <b>Routed Subject(s):</b> <b>{routed_list}</b> → <code>{html.escape(str(group_id))}</code></blockquote>\n\n"
-                f"🚀 <i>Launching sync to upload routed subject(s)...</i>",
-                disable_web_page_preview=True,
-            )
-        else:
-            await editable1.edit_text(
-                msg.CONFIRM_CONFIG.format(
-                    html.escape(str(app_name)),
-                    html.escape(str(course_id)),
-                    html.escape(str(batch_name)),
-                    html.escape(str(group_id)),
-                    html.escape(str(res_label)),
-                    html.escape(str(time or "Not Set")),
-                    credit_display,
-                ),
-                disable_web_page_preview=True,
-            )
+        await editable1.edit_text(
+            msg.CONFIRM_CONFIG.format(
+                html.escape(str(app_name)),
+                html.escape(str(course_id)),
+                html.escape(str(batch_name)),
+                html.escape(str(group_id)),
+                html.escape(str(res_label)),
+                html.escape(str(time or "Not Set")),
+                credit_display,
+            ),
+            disable_web_page_preview=True,
+        )
 
         mode_heading = (
             "♻️ FULL RE-UPLOAD"

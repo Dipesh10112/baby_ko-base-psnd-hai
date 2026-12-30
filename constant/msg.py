@@ -12,7 +12,7 @@ START_MSG = """<blockquote><b>⚡ LEO MEDIA DOWNLOADER</b>
 <blockquote expandable>1. <b>App &amp; Login:</b> <b>Select AppX / ClassX App</b> ya <b>Direct AppX API Login</b> → <code>phone*pass</code>, OTP, JWT ya Saved Login use karein (<code>/cancel</code> sirf prompt rokta hai).
 2. <b>Batch &amp; Folders:</b> Batch pick karein. Folder batch me <code>1,3</code> / <code>all</code>, andar jaane ko <code>open 3</code>, multi-pick ko <code>add 1,2</code>, upar ko <code>back</code>, save ko <code>done</code>.
 3. <b>Setup:</b> Schedule (<code>HH:MM</code>/<code>no</code>), Credit+Link, Thumbnail aur Group/Channel ID dein (bot ko <b>Admin</b> banayein).
-4. <b>Manage (My Batches):</b> <b>Topics</b>, <b>Subject Groups</b>, <b>Credit / Link</b>, <b>Scan &amp; Clean Dups</b>, Auto-Upload, Resume &amp; Stop.</blockquote>
+4. <b>Manage (My Batches):</b> <b>Topics</b>, <b>Credit / Link</b>, <b>Scan &amp; Clean Dups</b>, Auto-Upload, Resume &amp; Stop.</blockquote>
 
 👇 <i>Start karne ke liye button dabayein — poori detail ke liye <b>📖 Help &amp; Guide</b> (<code>/help</code>) kholein.</i>"""
 
@@ -46,7 +46,6 @@ HELP_MSG = """<blockquote><b>📖 COMPLETE GUIDE &amp; COMMANDS</b>
 • <b>🎞️ Quality &amp; 🎨 Caption Style</b> — Video resolution (Best/HD/480p/360p) aur caption template chunein.
 • <b>⏰ Auto-Upload</b> — Daily IST preset/custom time ya turn-off; batch end/update pe General me topic links index aata hai.
 • <b>📚 Topics</b> — Folder/loose file toggle, <b>📂 Open</b> nested folders, aur <b>Whole Folder</b>.
-• <b>📍 Subject Groups</b> — Alag subject/folder ko alag Group/Channel pe bhejein (<b>Route Selected Subject(s) Here Only</b> login pe bhi milta hai).
 • <b>🏷 Credit / Link</b> — Caption credit name/link badlein.
 • <b>🧹 Scan &amp; Clean Dups</b> — Telegram duplicate uploads scan/delete karein.
 • <b>🔄 Refresh List</b>, <b>🛑 Stop</b>, aur <b>🗑️ Delete</b>.</blockquote>

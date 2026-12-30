@@ -712,7 +712,6 @@ async def _emit_course_test_entry(
     series_id: str = "",
     series_title: str = "",
     series_thumb: str = "",
-    subject_groups=None,
 ) -> int:
     """Resolve and queue a test/quiz (HTML + any attached PDF) from the batch's Tests/Quizzes tab."""
     if not isinstance(t, dict):
@@ -877,7 +876,6 @@ async def _scan_course_level_quizzes(
     stats: dict,
     stop_check=None,
     selected_subjects=None,
-    subject_groups=None,
 ):
     """Scan course-level Tests tab (Test Series + live tests + quizzes) and emit HTML quizzes & PDFs."""
     if stop_check and stop_check():
@@ -954,7 +952,7 @@ async def _scan_course_level_quizzes(
             if _looks_like_direct_test_item(entry):
                 await _emit_course_test_entry(
                     session, api_base, batch_id, headers, token, userid, queue, stats,
-                    entry, default_kind="test", selected_norm=selected_norm, subject_groups=subject_groups,
+                    entry, default_kind="test", selected_norm=selected_norm,
                 )
             else:
                 ts_id = _is_valid_quiz_ref_val(
@@ -1009,13 +1007,19 @@ async def _scan_course_level_quizzes(
         if selected_norm and not allow_all_tests:
             ts_cf = ts_title.casefold()
             id_match = str(ts_id).casefold() in selected_norm
-            title_match = bool(ts_cf and (ts_cf in selected_norm or any(s in ts_cf for s in selected_norm)))
-            sg_ts_match = bool(
-                subject_groups
-                and hasattr(ext, "db_instance")
-                and ext.db_instance.resolve_subject_group(subject_groups, ts_title, None, fallback_names=("Tests & Quizzes",)) is not None
+            title_match = bool(
+                ts_cf
+                and (
+                    ts_cf in selected_norm
+                    or any(
+                        len(s) >= 3
+                        and "▸" not in s
+                        and re.search(rf"(?<![a-z0-9]){re.escape(s)}(?![a-z0-9])", ts_cf)
+                        for s in selected_norm
+                    )
+                )
             )
-            if ts_cf and not title_match and not id_match and not sg_ts_match:
+            if not title_match and not id_match:
                 LOGGER.info(f"[Course Test Series Skipped] Unselected series '{ts_title}' (id={ts_id})")
                 continue
         ts_test_rows = await _fetch_first_valid_list(
@@ -1080,7 +1084,6 @@ async def _scan_course_level_quizzes(
                 session, api_base, batch_id, headers, token, userid, queue, stats,
                 t, default_kind="test", selected_norm=selected_norm,
                 from_linked_series=True, series_id=ts_id, series_title=ts_title, series_thumb=ts_thumb,
-                subject_groups=subject_groups,
             )
 
     # 4. Scan direct course-level quiz & test endpoints
@@ -1135,7 +1138,7 @@ async def _scan_course_level_quizzes(
                     continue
                 queued_from_ep += await _emit_course_test_entry(
                     session, api_base, batch_id, headers, token, userid, queue, stats,
-                    t, default_kind=default_kind, selected_norm=selected_norm, subject_groups=subject_groups,
+                    t, default_kind=default_kind, selected_norm=selected_norm,
                 )
             if queued_from_ep > 0:
                 break

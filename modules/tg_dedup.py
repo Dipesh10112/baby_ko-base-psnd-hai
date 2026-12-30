@@ -479,18 +479,13 @@ async def scan_and_delete_telegram_duplicates(
 
 
 def collect_batch_target_chats(batch_doc: dict | None) -> list[str]:
-    """Return unique target chat IDs for a batch (default group_id + custom subject_groups)."""
+    """Return target chat ID for a batch (group_id)."""
     if not isinstance(batch_doc, dict):
         return []
-    chats: list[str] = []
     def_gid = str(batch_doc.get("group_id") or "").strip()
     if def_gid and def_gid.lstrip("-").isdigit():
-        chats.append(def_gid)
-    for _, sg_gid in db_instance.normalize_subject_groups_map(batch_doc.get("subject_groups")).values():
-        sg_s = str(sg_gid or "").strip()
-        if sg_s and sg_s.lstrip("-").isdigit() and sg_s not in chats:
-            chats.append(sg_s)
-    return chats
+        return [def_gid]
+    return []
 
 
 def format_dedup_report(results: list[dict], title: str = "TELEGRAM DUPLICATE SCAN REPORT") -> str:

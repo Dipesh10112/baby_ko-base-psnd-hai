@@ -4,7 +4,6 @@ Supports User Authorization, Saved App Logins, Batches, Complete Batch Wipe,
 Scheduled Batches, Imported AppX Apps, Deduplicated Forum Topics & Uploaded File Tracking.
 """
 
-import re
 import secrets
 from datetime import datetime, timezone, timedelta
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -393,7 +392,6 @@ class Database:
     ):
         existing_doc = await self.get_batch(course_id)
         eff_style = str(caption_style or (existing_doc or {}).get("caption_style") or "1").strip()
-        existing_subj_groups = (existing_doc or {}).get("subject_groups") or []
         batch_data = {
             "user_id": user_id,
             "userid": str(userid or ""),
@@ -409,7 +407,6 @@ class Database:
             "thumb": thumb,
             "batch_thumb": batch_thumb,
             "selected_subjects": list(selected_subjects or []),
-            "subject_groups": existing_subj_groups,
             "resolution": str(resolution or "best"),
             "caption_style": eff_style,
             "user_deleted": False,
@@ -472,175 +469,6 @@ class Database:
                 }
             },
         )
-
-    @staticmethod
-    def _norm_route_key(name: str) -> str:
-        """Normalize subject or nested folder path ('A ▸ B') for case-insensitive matching."""
-        raw = " ".join(str(name or "").split()).strip()
-        if "▸" in raw:
-            parts = [" ".join(p.split()).strip() for p in raw.split("▸")]
-            raw = " ▸ ".join(p for p in parts if p)
-        return raw.casefold()
-
-    @classmethod
-    def normalize_subject_groups_map(cls, raw_groups) -> dict[str, tuple[str, str]]:
-        """Normalize stored subject_groups (list or dict) to {casefold_key: (display_name, group_id_str)}."""
-        out: dict[str, tuple[str, str]] = {}
-        if isinstance(raw_groups, dict):
-            for k, v in raw_groups.items():
-                disp = " ".join(str(k or "").split()).strip()
-                gid = str(v or "").strip()
-                if disp and gid:
-                    out[cls._norm_route_key(disp)] = (disp, gid)
-        elif isinstance(raw_groups, list):
-            for item in raw_groups:
-                if not isinstance(item, dict):
-                    continue
-                disp = " ".join(str(item.get("subject") or item.get("name") or "").split()).strip()
-                gid = str(item.get("group_id") or "").strip()
-                if disp and gid:
-                    out[cls._norm_route_key(disp)] = (disp, gid)
-        return out
-
-    @classmethod
-    def resolve_subject_group(
-        cls,
-        raw_groups,
-        subject_name: str,
-        default_group_id,
-        fallback_names=(),
-        priority_names=(),
-    ):
-        """Return custom target group_id mapped for subject_name (nested priority_names checked first), else default_group_id."""
-        if not raw_groups:
-            return default_group_id
-        mapped = cls.normalize_subject_groups_map(raw_groups)
-        if not mapped:
-            return default_group_id
-
-        # 0. Exact match on nested full paths (e.g. "Batch 1.0 Recorded Content ▸ PHYSICS") before broad parent names
-        for raw_p in (priority_names or ()):
-            pk = cls._norm_route_key(raw_p)
-            if pk and pk in mapped:
-                return mapped[pk][1]
-
-        candidates: list[str] = []
-        for raw_cand in (subject_name, *(fallback_names or ())):
-            ck = cls._norm_route_key(raw_cand)
-            if ck and ck not in candidates:
-                candidates.append(ck)
-        if not candidates:
-            return default_group_id
-
-        # 1. Exact case-insensitive match across primary subjectName, then fallback names
-        for ck in candidates:
-            if ck in mapped:
-                return mapped[ck][1]
-
-        # 2. Tests & Quizzes alias match (handles "Tests & Quizzes" vs "Quizzes & Tests")
-        quiz_aliases = {"tests & quizzes", "quizzes & tests", "tests", "quizzes"}
-        if any(ck in quiz_aliases for ck in candidates):
-            for ak in quiz_aliases:
-                if ak in mapped:
-                    return mapped[ak][1]
-
-        # 3. Unambiguous word-boundary match on PRIMARY subject_name only (avoids misrouting e.g. Physics ch "Basic Maths")
-        primary_ck = cls._norm_route_key(subject_name)
-        if primary_ck:
-            hits = {
-                gid
-                for mk, (_, gid) in mapped.items()
-                if len(mk) >= 4
-                and "▸" not in mk
-                and re.search(rf"(?<![a-z0-9]){re.escape(mk)}(?![a-z0-9])", primary_ck)
-            }
-            if len(hits) == 1:
-                return next(iter(hits))
-
-        return default_group_id
-
-    async def update_batch_subject_group(
-        self,
-        course_id,
-        subject_name: str,
-        group_id: str | int | None,
-        sync_selected: bool = False,
-    ) -> list[dict]:
-        """Set or remove (group_id=None) a custom target group for a single subject (Mongo dot-safe)."""
-        clean_name = " ".join(str(subject_name or "").split()).strip()
-        if not clean_name:
-            return []
-        key = self._norm_route_key(clean_name)
-        batch_doc = await self.get_batch(course_id)
-        cur_map = self.normalize_subject_groups_map((batch_doc or {}).get("subject_groups"))
-        is_reset = group_id is None or str(group_id).strip().lower() in ("", "off", "none", "null", "default", "reset")
-        if is_reset:
-            cur_map.pop(key, None)
-        else:
-            cur_map[key] = (clean_name, str(group_id).strip())
-        entries = [
-            {"subject": disp, "group_id": gid}
-            for disp, gid in cur_map.values()
-        ]
-        set_fields: dict = {
-            "subject_groups": entries,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
-        # Only sync selected_subjects when explicitly requested (e.g. login "Route Selected Subject(s) Here Only").
-        # Routing from My Batches must NOT silently force-add unselected topics into selected_subjects.
-        if sync_selected and not is_reset:
-            cur_sel = [
-                " ".join(str(s).split()).strip()
-                for s in ((batch_doc or {}).get("selected_subjects") or [])
-                if str(s).strip()
-            ]
-            if cur_sel and key not in {self._norm_route_key(s) for s in cur_sel}:
-                cur_sel.append(clean_name)
-                set_fields["selected_subjects"] = cur_sel
-
-        query_ids = (
-            [course_id, int(course_id)] if str(course_id).isdigit() else [course_id]
-        )
-        await self.batches.update_many(
-            {"course_id": {"$in": query_ids}},
-            {"$set": set_fields},
-        )
-        return entries
-
-    async def clear_batch_subject_groups(self, course_id) -> list[dict]:
-        """Remove all custom per-subject group mappings for a batch (keeps default group_id)."""
-        query_ids = (
-            [course_id, int(course_id)] if str(course_id).isdigit() else [course_id]
-        )
-        await self.batches.update_many(
-            {"course_id": {"$in": query_ids}},
-            {
-                "$set": {
-                    "subject_groups": [],
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
-                }
-            },
-        )
-        return []
-
-    async def update_batch_default_group(self, course_id, group_id: str | int | None):
-        """Set or clear (group_id=None) the batch's default target group_id."""
-        raw = str(group_id).strip() if group_id is not None else ""
-        is_clear = not raw or raw.lower() in ("off", "none", "null", "clear", "remove", "reset")
-        new_gid = None if is_clear else (int(raw) if raw.lstrip("-").isdigit() else raw)
-        query_ids = (
-            [course_id, int(course_id)] if str(course_id).isdigit() else [course_id]
-        )
-        await self.batches.update_many(
-            {"course_id": {"$in": query_ids}},
-            {
-                "$set": {
-                    "group_id": new_gid,
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
-                }
-            },
-        )
-        return new_gid
 
     async def update_batch_schedule(self, course_id, time_str: str | None):
         """Persist or clear daily IST auto-upload time for an existing batch."""

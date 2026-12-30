@@ -623,6 +623,25 @@ class Database:
         )
         return []
 
+    async def update_batch_default_group(self, course_id, group_id: str | int | None):
+        """Set or clear (group_id=None) the batch's default target group_id."""
+        raw = str(group_id).strip() if group_id is not None else ""
+        is_clear = not raw or raw.lower() in ("off", "none", "null", "clear", "remove", "reset")
+        new_gid = None if is_clear else (int(raw) if raw.lstrip("-").isdigit() else raw)
+        query_ids = (
+            [course_id, int(course_id)] if str(course_id).isdigit() else [course_id]
+        )
+        await self.batches.update_many(
+            {"course_id": {"$in": query_ids}},
+            {
+                "$set": {
+                    "group_id": new_gid,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            },
+        )
+        return new_gid
+
     async def update_batch_schedule(self, course_id, time_str: str | None):
         """Persist or clear daily IST auto-upload time for an existing batch."""
         query_ids = (

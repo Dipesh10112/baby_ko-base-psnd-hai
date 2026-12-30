@@ -970,6 +970,9 @@ async def start_live_stream_batch(
     thumb = data.get("thumb", None)
     batch_thumb = data.get("batch_thumb", None)
     chat_id = data.get("group_id", "")
+    if not str(chat_id or "").strip().lstrip("-").isdigit():
+        LOGGER.warning(f"Aborting batch {course_id}: no valid default group_id set.")
+        return {"error": "no_group_id"}
     user_id = data.get("user_id", "")
     resolution = str(data.get("resolution") or "best")
     subject_groups_data = data.get("subject_groups") or []
@@ -1830,6 +1833,9 @@ async def process_batch_upload(bot, course_id, all_data, status_msg=None):
     thumb = data.get("thumb", None)
     batch_thumb = data.get("batch_thumb", None)
     chat_id = data.get("group_id", "")
+    if not str(chat_id or "").strip().lstrip("-").isdigit():
+        LOGGER.warning(f"Aborting concurrent batch {course_id}: no valid default group_id set.")
+        return
     counters = {"video": 0, "pdf": 0, "failed": 0, "processed": 0}
 
     batch_key = str(course_id).strip()

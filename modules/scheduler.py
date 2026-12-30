@@ -155,10 +155,10 @@ async def schedule_batch_update(bot, course_id, api_url="", time_str="", token="
             fresh_api = str(fresh_batch.get("api") or api_url or "").strip()
             fresh_tok = str(fresh_batch.get("token") or token or "").replace("Bearer ", "").strip()
             fresh_name = str(fresh_batch.get("select") or course_name or "Unknown")
-            fresh_gid = str(fresh_batch.get("group_id") or group_id or "").strip()
+            fresh_gid = str(fresh_batch.get("group_id") or "").strip()
             fresh_uid = str(fresh_batch.get("userid") or _extract_userid_from_token(fresh_tok))
 
-            if not fresh_api or not fresh_tok or not fresh_gid:
+            if not fresh_api or not fresh_tok or not fresh_gid.lstrip("-").isdigit():
                 LOGGER.warning(f"Skipping scheduled run for batch {key}: missing api/token/group_id.")
                 await asyncio.sleep(60)
                 continue

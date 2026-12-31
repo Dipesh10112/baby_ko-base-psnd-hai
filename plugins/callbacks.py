@@ -457,15 +457,107 @@ async def cb_main_menu(client, query):
         total_users = await db_instance.authorized_users.count_documents({})
         running_count = len(ACTIVE_BATCHES)
 
+        host_info = _detect_hosting_info()
+        host_label = (
+            f"{host_info['platform']} ({host_info['detail']})"
+            if host_info["detail"]
+            else host_info["platform"]
+        )
+        host_email_line = (
+            f"<code>{html.escape(host_info['email'])}</code>"
+            if host_info["email"]
+            else "<i>Not Set (set <code>HOST_EMAIL</code>)</i>"
+        )
+
         stats_text = (
             f"<blockquote><b>📊 BOT STATISTICS</b>\n"
             f"<i>LEO MEDIA DOWNLOADER</i></blockquote>\n\n"
             f"<blockquote>📚 <b>Saved Batches:</b> <code>{total_batches}</code>\n"
             f"⚡ <b>Active Streams:</b> <code>{running_count}</code>\n"
             f"📦 <b>Files Uploaded:</b> <code>{total_uploaded}</code>\n"
-            f"👥 <b>Authorized Users:</b> <code>{total_users}</code></blockquote>"
+            f"👥 <b>Authorized Users:</b> <code>{total_users}</code></blockquote>\n\n"
+            f"<blockquote>☁️ <b>Hosted On:</b> <code>{html.escape(host_label)}</code>\n"
+            f"📧 <b>Host Email:</b> {host_email_line}</blockquote>"
         )
         await edit_ui_message(client, query.message, stats_text, reply_markup=_back_close_keyboard())
+
+
+def _detect_hosting_info() -> dict[str, str]:
+    """Detect hosting platform, service/domain detail, and configured account email from env vars."""
+    env = os.environ
+    platform = (getattr(Config, "HOST_PLATFORM", "") or env.get("HOST_PLATFORM") or "").strip()
+    detail = ""
+
+    if not platform:
+        if env.get("RENDER") or env.get("RENDER_SERVICE_ID") or env.get("RENDER_EXTERNAL_URL"):
+            platform = "Render"
+            detail = (
+                env.get("RENDER_SERVICE_NAME")
+                or env.get("RENDER_EXTERNAL_HOSTNAME")
+                or env.get("RENDER_EXTERNAL_URL")
+                or ""
+            ).strip()
+        elif (
+            env.get("RAILWAY_ENVIRONMENT")
+            or env.get("RAILWAY_PROJECT_ID")
+            or env.get("RAILWAY_SERVICE_ID")
+            or env.get("RAILWAY_PUBLIC_DOMAIN")
+        ):
+            platform = "Railway"
+            detail = (
+                env.get("RAILWAY_SERVICE_NAME")
+                or env.get("RAILWAY_PROJECT_NAME")
+                or env.get("RAILWAY_PUBLIC_DOMAIN")
+                or env.get("RAILWAY_ENVIRONMENT")
+                or ""
+            ).strip()
+        elif env.get("KOYEB_PUBLIC_DOMAIN") or env.get("KOYEB_SERVICE_NAME") or env.get("KOYEB_APP_NAME"):
+            platform = "Koyeb"
+            detail = (
+                env.get("KOYEB_SERVICE_NAME")
+                or env.get("KOYEB_APP_NAME")
+                or env.get("KOYEB_PUBLIC_DOMAIN")
+                or ""
+            ).strip()
+        elif env.get("DYNO") or env.get("HEROKU_APP_NAME"):
+            platform = "Heroku"
+            detail = (env.get("HEROKU_APP_NAME") or env.get("DYNO") or "").strip()
+        elif env.get("FLY_APP_NAME") or env.get("FLY_REGION"):
+            platform = "Fly.io"
+            detail = (env.get("FLY_APP_NAME") or env.get("FLY_REGION") or "").strip()
+        elif env.get("SPACE_ID") or env.get("SPACE_HOST"):
+            platform = "Hugging Face Spaces"
+            detail = (env.get("SPACE_ID") or env.get("SPACE_HOST") or "").strip()
+        elif env.get("REPL_ID") or env.get("REPL_SLUG"):
+            platform = "Replit"
+            detail = (env.get("REPL_SLUG") or env.get("REPL_OWNER") or "").strip()
+        elif env.get("DIGITALOCEAN_APP_NAME"):
+            platform = "DigitalOcean"
+            detail = env.get("DIGITALOCEAN_APP_NAME", "").strip()
+        elif env.get("VERCEL") or env.get("VERCEL_URL"):
+            platform = "Vercel"
+            detail = (env.get("VERCEL_URL") or "").strip()
+        elif env.get("PROJECT_DOMAIN"):
+            platform = "Glitch"
+            detail = env.get("PROJECT_DOMAIN", "").strip()
+        elif env.get("CODESPACES"):
+            platform = "GitHub Codespaces"
+            detail = (env.get("CODESPACE_NAME") or "").strip()
+        elif os.path.exists("/.dockerenv"):
+            platform = "Docker / VPS"
+        else:
+            platform = "Local / VPS"
+
+    email = (
+        getattr(Config, "HOST_EMAIL", "")
+        or env.get("HOST_EMAIL")
+        or env.get("HOSTING_EMAIL")
+        or env.get("OWNER_EMAIL")
+        or env.get("ADMIN_EMAIL")
+        or ""
+    ).strip()
+
+    return {"platform": platform, "detail": detail, "email": email}
 
 
 # ==========================================
